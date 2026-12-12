@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video review notes</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0f1012;color:#ecebe8;font:16px/1.5 -apple-system,system-ui,Helvetica,Arial,sans-serif}
+button,textarea,input{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid #33363c;background:#22242a;padding:0 14px;-webkit-appearance:none}
+.pri{background:#ef8fa3;color:#1a0d10;border-color:#ef8fa3;font-weight:600}
+.mono{font-family:Menlo,"SF Mono",Courier,monospace}
+.wrap{max-width:900px;margin:0 auto;padding:12px}
+h1{font-size:22px;margin:4px 0 2px}
+.mute{color:#9a9893;font-size:14px;margin:0 0 10px}
+#pick{background:#18191c;border:1px dashed #555;border-radius:14px;padding:22px 16px;text-align:center}
+#pick label{display:inline-block;margin-top:10px;background:#ef8fa3;color:#1a0d10;font-weight:600;border-radius:10px;padding:12px 18px}
+#pick input{position:absolute;left:-9999px}
+#app{display:none}
+#stage{position:-webkit-sticky;position:sticky;top:0;z-index:5;background:#000;border-radius:12px;overflow:hidden}
+video{display:block;width:100%;max-height:45vh;background:#000}
+#strip{position:relative;height:22px;background:#1b1c1f}
+#prog{position:absolute;left:0;top:0;bottom:0;width:0;background:#3a3c41}
+.m{position:absolute;top:3px;width:6px;height:16px;margin-left:-3px;border-radius:2px;background:#ef8fa3}
+.m.done{background:#5d6066}
+#bar{display:flex;flex-wrap:wrap;align-items:center;padding:8px;background:#141518}
+#bar button{margin:3px}
+#tc{font-size:18px;margin-right:auto;padding:0 4px}
+#play{background:#ecebe8;color:#111;font-weight:600;min-width:76px}
+.box{background:#18191c;border:1px solid #2a2c30;border-radius:12px;padding:12px;margin-top:12px}
+#atTc{background:#ef8fa3;color:#1a0d10;border-radius:6px;padding:2px 8px;font-weight:600}
+textarea{width:100%;font-size:16px;min-height:70px;background:#0f1012;border:1px solid #2a2c30;border-radius:10px;padding:10px;margin-top:8px}
+.row{margin-top:6px}.row button{margin:4px 6px 0 0}
+#list{list-style:none;margin:0;padding:0}
+#list li{padding:12px 0;border-bottom:1px solid #2a2c30}
+#list li.done .txt{color:#9a9893;text-decoration:line-through}
+.seek{background:none;border:0;padding:0;color:#ef8fa3;font-weight:600;min-height:32px}
+.txt{white-space:pre-wrap;word-wrap:break-word;margin:2px 0 6px}
+.acts button{min-height:36px;font-size:14px;padding:0 10px;margin:0 6px 4px 0}
+.arm{background:#ef8fa3;color:#1a0d10}
+#out{min-height:160px;font-size:14px}
+#toast{position:fixed;left:12px;right:12px;bottom:16px;text-align:center;background:#ecebe8;color:#111;padding:10px;border-radius:10px;font-size:14px;display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Video review notes</h1>
+  <p class="mute">Notes are pinned to the exact frame (23.976 fps) and kept on this phone.</p>
+
+  <div id="pick">
+    <div>Choose the draft video from your phone (Files or Photos).</div>
+    <label for="file">Choose video</label>
+    <input id="file" type="file" accept="video/*,.mp4,.mov">
+    <p class="mute" style="margin-top:12px">Nothing is uploaded. The video plays from your phone.</p>
+  </div>
+
+  <div id="app">
+    <p id="err" style="display:none;color:#ef8fa3">This video won't play here. Choose the file named "highlight_v1_h264.mp4" instead.</p>
+    <div id="stage">
+      <video id="v" playsinline webkit-playsinline controls preload="auto"></video>
+      <div id="strip"><div id="prog"></div></div>
+      <div id="bar">
+        <span id="tc" class="mono">00:00:00:00</span>
+        <button id="back2">-2s</button><button id="prevF">&lsaquo; 1f</button><button id="play">Play</button><button id="nextF">1f &rsaquo;</button><button id="fwd2">+2s</button>
+      </div>
+    </div>
+
+    <div class="box">
+      <div>Note at <span id="atTc" class="mono">00:00:00:00</span> <span id="atHelp" class="mute">set when you tap the box</span></div>
+      <textarea id="txt" placeholder="Tap to pause and type a note"></textarea>
+      <div class="row"><button id="save" class="pri">Save note</button><button id="savePlay">Save &amp; play</button><button id="retime">Use current frame</button></div>
+    </div>
+
+    <div class="box">
+      <div style="display:flex;align-items:center"><strong id="count" style="margin-right:auto">Notes</strong><button id="exportBtn" class="pri">Copy all notes</button></div>
+      <ul id="list"></ul>
+      <div id="exportBox" style="display:none">
+        <p class="mute">Copied. If it didn't copy, press and hold below, Select All, Copy. Then paste it in the Claude thread.</p>
+        <textarea id="out" class="mono" readonly></textarea>
+      </div>
+    </div>
+    <p class="mute"><button id="change">Choose a different video</button></p>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+(function(){
+var FPS=24000/1001;
+function $(id){return document.getElementById(id)}
+var v=$('v'),txt=$('txt'),list=$('list'),strip=$('strip');
+var notes=[],key='review-notes',capT=null,editing=null,armed=null,dur=0;
+
+function frameOf(t){return Math.floor(t*FPS+0.001)}
+function pad(n){return (n<10?'0':'')+n}
+function tcOf(t){var f=frameOf(t),s=Math.floor(f/24);return pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)+':'+pad(f%24)}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function toast(m){var e=$('toast');e.textContent=m;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(function(){e.style.display='none'},1600)}
+function load(){try{notes=JSON.parse(localStorage.getItem(key)||'[]')||[]}catch(e){notes=[]}}
+function store(){try{localStorage.setItem(key,JSON.stringify(notes))}catch(e){toast('Could not save on this phone')}}
+
+$('file').onchange=function(){
+  var f=this.files&&this.files[0];if(!f)return;
+  key='review-notes:'+f.name+':'+f.size;load();
+  v.src=URL.createObjectURL(f);v.load();
+  $('pick').style.display='none';$('app').style.display='block';render();
+};
+$('change').onclick=function(){v.pause();$('pick').style.display='block';$('app').style.display='none';$('file').value=''};
+
+function tick(){var t=v.currentTime||0;$('tc').textContent=tcOf(t);$('prog').style.width=(dur?t/dur*100:0)+'%';if(capT===null)$('atTc').textContent=tcOf(t)}
+v.addEventListener('timeupdate',tick);
+v.addEventListener('error',function(){toast('This video format will not play here. Choose the H.264 version.');$('err').style.display='block'});
+v.addEventListener('loadeddata',function(){$('err').style.display='none'});
+v.addEventListener('seeked',function(){tick();if(capT!==null&&v.paused){capT=v.currentTime;$('atTc').textContent=tcOf(capT)}});
+v.addEventListener('loadedmetadata',function(){dur=v.duration||0;drawMarks()});
+v.addEventListener('play',function(){$('play').textContent='Pause'});
+v.addEventListener('pause',function(){$('play').textContent='Play'});
+function seek(t){v.currentTime=Math.max(0,Math.min(dur||t,t));tick()}
+function step(d){v.pause();seek((frameOf(v.currentTime)+d+0.5)/FPS)}
+$('play').onclick=function(){if(v.paused){var p=v.play();if(p&&p.catch)p.catch(function(){})}else v.pause()};
+$('prevF').onclick=function(){step(-1)};$('nextF').onclick=function(){step(1)};
+$('back2').onclick=function(){seek(v.currentTime-2)};$('fwd2').onclick=function(){seek(v.currentTime+2)};
+strip.addEventListener('click',function(e){if(e.target.className.indexOf('m')===0&&e.target.id!=='prog')return;var r=strip.getBoundingClientRect();if(dur)seek((e.clientX-r.left)/r.width*dur)});
+
+function capture(){v.pause();capT=v.currentTime;$('atTc').textContent=tcOf(capT);$('atHelp').textContent='(scrub to move it)'}
+txt.addEventListener('focus',function(){if(capT===null)capture()});
+$('retime').onclick=capture;
+$('save').onclick=function(){save(false)};$('savePlay').onclick=function(){save(true)};
+function save(resume){
+  var text=txt.value.replace(/^\s+|\s+$/g,'');if(!text){txt.focus();return}
+  var t=capT!==null?capT:v.currentTime;
+  notes.push({id:'n'+Date.now(),t:Math.round(t*1000)/1000,tc:tcOf(t),text:text,done:false});
+  notes.sort(function(a,b){return a.t-b.t});store();
+  txt.value='';capT=null;$('atHelp').textContent='set when you tap the box';txt.blur();
+  render();toast('Saved at '+tcOf(t));
+  if(resume)$('play').click();
+}
+
+function find(id){for(var i=0;i<notes.length;i++)if(notes[i].id===id)return notes[i]}
+function render(){
+  $('count').textContent=notes.length+' note'+(notes.length===1?'':'s');
+  if(!notes.length){list.innerHTML='<li class="mute">No notes yet.</li>';drawMarks();return}
+  list.innerHTML=notes.map(function(n,i){
+    var ed=editing===n.id;
+    return '<li data-id="'+esc(n.id)+'" class="'+(n.done?'done':'')+'"><button class="seek mono" data-a="seek">'+(i+1)+'. '+esc(n.tc)+'</button>'+
+    (ed?'<textarea data-a="field">'+esc(n.text)+'</textarea>':'<div class="txt">'+esc(n.text)+'</div>')+
+    '<div class="acts">'+(ed?'<button data-a="ok" class="pri">Save</button><button data-a="retc">Move to '+tcOf(v.currentTime)+'</button><button data-a="cancel">Cancel</button>':
+    '<button data-a="edit">Edit</button><button data-a="done">'+(n.done?'Undo done':'Done')+'</button><button data-a="del" class="'+(armed===n.id?'arm':'')+'">'+(armed===n.id?'Tap again to delete':'Delete')+'</button>')+'</div></li>'}).join('');
+  drawMarks();
+}
+function drawMarks(){
+  var old=strip.querySelectorAll('.m');for(var i=0;i<old.length;i++)strip.removeChild(old[i]);
+  if(!dur)return;
+  notes.forEach(function(n){var d=document.createElement('div');d.className='m'+(n.done?' done':'');d.style.left=(n.t/dur*100)+'%';
+    d.addEventListener('click',function(e){e.stopPropagation();v.pause();seek(n.t)});strip.appendChild(d)});
+}
+list.addEventListener('click',function(e){
+  var b=e.target;while(b&&b!==list&&!b.getAttribute('data-a'))b=b.parentNode;if(!b||b===list)return;
+  var li=b;while(li.tagName!=='LI')li=li.parentNode;var n=find(li.getAttribute('data-id'));if(!n)return;
+  var a=b.getAttribute('data-a');if(a==='field')return;if(a!=='del')armed=null;
+  if(a==='seek'){v.pause();seek(n.t);window.scrollTo(0,0);return}
+  if(a==='edit'){editing=n.id;v.pause();render();return}
+  if(a==='cancel'){editing=null;render();return}
+  if(a==='retc'){n.t=Math.round(v.currentTime*1000)/1000;n.tc=tcOf(n.t);notes.sort(function(x,y){return x.t-y.t});store();render();return}
+  if(a==='ok'){var val=li.querySelector('textarea').value.replace(/^\s+|\s+$/g,'');if(val)n.text=val;editing=null;store();render();return}
+  if(a==='done'){n.done=!n.done;store();render();return}
+  if(a==='del'){if(armed!==n.id){armed=n.id;render();return}armed=null;notes=notes.filter(function(x){return x!==n});store();render()}
+});
+
+$('exportBtn').onclick=function(){
+  var s='Highlight v1 notes ('+notes.length+')\n'+notes.map(function(n,i){return (i+1)+'. '+n.tc+(n.done?' [done]':'')+' - '+n.text}).join('\n');
+  var out=$('out');out.value=s;$('exportBox').style.display='block';
+  function fallback(){out.removeAttribute('readonly');out.focus();out.setSelectionRange(0,s.length);var ok=false;try{ok=document.execCommand('copy')}catch(e){}out.setAttribute('readonly','');out.blur();toast(ok?'Copied. Paste it in the Claude thread.':'Select the text below and copy it')}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(s).then(function(){toast('Copied. Paste it in the Claude thread.')},fallback);else fallback();
+};
+})();
+</script>
+</body>
+</html>
